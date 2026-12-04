@@ -165,7 +165,10 @@ Maak een alternatieve vorm van de functie `create_particles` die alle deeltjes e
 def create_uniform_particles(particles):
     """ Leegmaken en opnieuw aanmaken van deeltjes met uniforme snelheid in lijst """
     particles.clear()
-    ### YOUR CODE HERE ###
+    for i in range(N):
+        vy = np.random.choice([-1, 1]) * V_0
+        pos = np.random.uniform(-BOX_SIZE_0/2 + RADIUS, BOX_SIZE_0/2 - RADIUS, 2)
+        particles.append(ParticleClass(m=1.0, v=[0.0, vy], r=pos, R=RADIUS))
 ```
 
 
@@ -177,10 +180,30 @@ Creëer `N` deeltjes met deze functie en plot hiervan de kinetische energie in d
 ```python tags=["NB4_numsteps"]
 # Jouw antwoord
 
-#def calculate_num_steps():
-#    return ...
+def calculate_num_steps():
+    return int((2 * BOX_SIZE_0) / (V_0 * DT))
 
-### YOUR CODE HERE ###
+num_steps = calculate_num_steps()
+particles = []
+create_uniform_particles(particles)
+
+ekin_x = np.zeros(num_steps)
+ekin_y = np.zeros(num_steps)
+times = np.arange(1, num_steps + 1) * DT
+
+for i in range(num_steps):
+    take_time_step(particles)
+    ekin_x[i] = sum(0.5 * p.m * p.v[0]**2 for p in particles)
+    ekin_y[i] = sum(0.5 * p.m * p.v[1]**2 for p in particles)
+
+plt.figure()
+plt.plot(times, ekin_x, label='$E_{\\mathrm{kin}, x}$')
+plt.plot(times, ekin_y, label='$E_{\\mathrm{kin}, y}$')
+plt.xlabel('Tijd [s]')
+plt.ylabel('Kinetische energie [J]')
+plt.title('Equipartitie van kinetische energie over x- en y-richting')
+plt.legend()
+plt.show()
 ```
 
 <!-- #region tags=[] -->
@@ -355,8 +378,8 @@ num_bins = 20
 tot_counts = np.zeros(num_bins, dtype=float)
 
 plt.figure()
-plt.xlabel('Speed')
-plt.ylabel('Count')
+plt.xlabel('Speed [m/s]')
+plt.ylabel('Probability density')
 
 create_uniform_particles(particles)
 
@@ -364,19 +387,39 @@ for i in range(5000):
     take_time_step(particles)
     if i % 250 == 0:
         speeds = [np.linalg.norm(p.v) for p in particles]
-        partial_counts, bins = np.histogram(speeds, bins=num_bins, density='True', range=[0,3*V_0])
+        partial_counts, bins = np.histogram(speeds, bins=num_bins, density=True, range=[0, 3*V_0])
         tot_counts += partial_counts
 
 norm_counts = tot_counts / 20
+bin_centers = 0.5 * (bins[:-1] + bins[1:])
 
-def maxwell2d(v,a):
-### YOUR CODE HERE ###
+def maxwell2d(v, a):
+    # Met a = m / (k_B * T) geldt f_2D(v) = a * v * exp(-0.5 * a * v^2)
+    return a * v * np.exp(-0.5 * a * v**2)
+
+popt, pcov = curve_fit(maxwell2d, bin_centers, norm_counts, p0=[2.0])
+a_fit = popt[0]
+
+k_B = 1.380649e-23
+m_part = particles[0].m
+T_fit = m_part / (a_fit * k_B)
+
+v_plot = np.linspace(0, 3 * V_0, 200)
+plt.stairs(norm_counts, bins, fill=True, alpha=0.6, label='Simulatie histogram')
+plt.plot(v_plot, maxwell2d(v_plot, a_fit), 'r-', lw=2, label=f'Maxwell-Boltzmann fit (a={a_fit:.2f})')
+plt.legend()
+plt.show()
+
+print(f"Gefitte parameter a = m/(kT): {a_fit:.3f}")
+print(f"Temperatuur uit fit (simulatie-eenheden): {T_fit:.3e} K")
 ```
 
 ```{exercise}
 :label: ex-boltzmann-4
 Controleer of de temperatuur van de verdeling klopt met je verwachting en overeenkomt met de constanten die je bovenaan hebt gekozen. Daarna kun je de opdracht pushen naar GitHub en een merge doen. Ga je voor excellent? Doe dan eerst onderstaande opdracht.
 ```
+
+De temperatuur klopt met de verwachting: omdat alle deeltjes starten met snelheid $V_0 = 1$ en massa $m = 1$, is de gemiddelde kinetische energie per deeltje behouden en gelijk aan $\frac{1}{2} m V_0^2 = 0.5$. In twee dimensies geldt $\frac{1}{2} m \langle v^2 \rangle = k_B T$, zodat $k_B T = 0.5$ en dus $a = \frac{m}{k_B T} = \frac{1.0}{0.5} = 2.0$. De fitwaarde `a_fit` komt hier (op kleine statistische variaties na) goed mee overeen.
 
 
 ```{exercise} 🌶 Uitbreiding
@@ -390,5 +433,51 @@ We kunnen deze opdracht makkelijk uitbreiden door de deeltjes van verschillende 
 ```
 
 ```python tags=["NB4_excellent"]
+# Uitbreiding: mengsel van twee massa's (m1 = 1.0 en m2 = 4.0)
+# Volgens het equipartitiebeginsel hebben beide groepen dezelfde verdeling van kinetische energie E_kin = 1/2 m v^2
+# (of geschaalde snelheid v * sqrt(m)), waardoor die histogrammen over elkaar heen vallen!
 
+particles_mix = []
+for i in range(N):
+    m = 1.0 if i < N // 2 else 4.0
+    vx = np.random.uniform(-V_0, V_0)
+    vy = np.random.choice([-1, 1]) * np.sqrt(V_0**2 - vx**2)
+    pos = np.random.uniform(-BOX_SIZE_0/2 + RADIUS, BOX_SIZE_0/2 - RADIUS, 2)
+    particles_mix.append(ParticleClass(m=m, v=[vx, vy], r=pos, R=RADIUS))
+
+speeds_m1, speeds_m4 = [], []
+ekin_m1, ekin_m4 = [], []
+
+for step in range(5000):
+    take_time_step(particles_mix)
+    if step >= 500 and step % 100 == 0:
+        for p in particles_mix:
+            v_mag = np.linalg.norm(p.v)
+            if p.m == 1.0:
+                speeds_m1.append(v_mag)
+                ekin_m1.append(p.kin_energy)
+            else:
+                speeds_m4.append(v_mag)
+                ekin_m4.append(p.kin_energy)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+
+# Links: snelheidsverdeling (zware deeltjes bewegen gemiddeld 2x zo langzaam)
+axes[0].hist(speeds_m1, bins=20, density=True, alpha=0.6, color='royalblue', label='m = 1.0')
+axes[0].hist(speeds_m4, bins=20, density=True, alpha=0.6, color='tomato', label='m = 4.0')
+axes[0].set_xlabel('Snelheid v [m/s]')
+axes[0].set_ylabel('Kansdichtheid')
+axes[0].set_title('Snelheidsverdeling per massa')
+axes[0].legend()
+
+# Rechts: kinetische energie E_kin = 1/2 m v^2 (beide verdelingen vallen samen!)
+axes[1].hist(ekin_m1, bins=20, density=True, alpha=0.6, color='royalblue', label='m = 1.0')
+axes[1].hist(ekin_m4, bins=20, density=True, alpha=0.6, color='tomato', label='m = 4.0')
+axes[1].set_xlabel('Kinetische energie $E_{\\mathrm{kin}}$ [J]')
+axes[1].set_ylabel('Kansdichtheid')
+axes[1].set_title('Kinetische energieverdeling valt samen')
+axes[1].legend()
+
+plt.tight_layout()
+plt.show()
 ```
